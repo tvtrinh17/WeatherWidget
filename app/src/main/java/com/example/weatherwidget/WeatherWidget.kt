@@ -124,11 +124,41 @@ class WeatherWidget : AppWidgetProvider() {
             listOf(R.id.greeting, R.id.clock, R.id.date, R.id.lunar, R.id.temp, R.id.desc, R.id.loc, R.id.battery)
                 .forEach { v.setTextColor(it, text) }
 
+            // Bấm đồng hồ/ngày → app Đồng hồ của máy; bấm thanh lịch → lịch âm dương; bấm dòng sự kiện → quản lý sự kiện
+            val flags = android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+            v.setOnClickPendingIntent(
+                R.id.clockArea, android.app.PendingIntent.getActivity(ctx, 10, clockIntent(ctx), flags)
+            )
+            v.setOnClickPendingIntent(
+                R.id.week,
+                android.app.PendingIntent.getActivity(ctx, 11, Intent(ctx, CalendarActivity::class.java), flags)
+            )
+            v.setOnClickPendingIntent(
+                R.id.event,
+                android.app.PendingIntent.getActivity(ctx, 12, Intent(ctx, EventsActivity::class.java), flags)
+            )
+
             // Nền kính vẽ theo đúng kích thước thật của từng widget (không bị méo góc)
             ids.forEach { id ->
                 v.setImageViewBitmap(R.id.bg, background(ctx, p, mgr, id))
                 mgr.updateAppWidget(id, v)
             }
+        }
+
+        /** Intent mở app Đồng hồ mặc định: thử mở tab báo thức; nếu máy không hỗ trợ thì mở thẳng app đồng hồ theo tên gói. */
+        private fun clockIntent(ctx: Context): Intent {
+            val pm = ctx.packageManager
+            val alarms = Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (alarms.resolveActivity(pm) != null) return alarms
+            val pkgs = listOf(
+                "com.google.android.deskclock", "com.sec.android.app.clockpackage",
+                "com.coloros.alarmclock", "com.oplus.alarmclock", "com.miui.clock",
+                "com.android.deskclock", "com.android.alarmclock"
+            )
+            for (pkg in pkgs) pm.getLaunchIntentForPackage(pkg)?.let { return it }
+            // Không tìm thấy app đồng hồ: mở lịch của widget thay thế
+            return Intent(ctx, CalendarActivity::class.java)
         }
 
         private fun background(ctx: Context, p: Prefs, mgr: AppWidgetManager, id: Int): Bitmap {
