@@ -22,12 +22,19 @@ class CalendarActivity : Activity() {
     private var month = 0 // 0..11
     private var selected: Calendar = Calendar.getInstance()
 
+    // Để nhận biết chạm đúp (view được vẽ lại sau mỗi lần chạm nên không dùng GestureDetector)
+    private var lastTapDay = -1
+    private var lastTapTime = 0L
+
     private val RED = 0xFFE53935.toInt()
     private val ORANGE = 0xFFFB8C00.toInt()
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !Notifier.canPost(this)) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
         val now = Calendar.getInstance()
         year = now.get(Calendar.YEAR); month = now.get(Calendar.MONTH)
 
@@ -159,7 +166,15 @@ class CalendarActivity : Activity() {
                         if (isSel) setStroke(dp(2), if (isToday) 0xFF7F0000.toInt() else 0xFF3F51B5.toInt())
                     }
                     setOnClickListener {
-                        selected = dayOf(year, month, d); render()
+                        val t = System.currentTimeMillis()
+                        val isDouble = d == lastTapDay && t - lastTapTime < 500
+                        lastTapDay = d; lastTapTime = t
+                        selected = dayOf(year, month, d)
+                        if (isDouble) { lastTapDay = -1; showAddDialog(selected) } else render()
+                    }
+                    // Nhấn giữ cũng mở được (tiện hơn trên một số máy)
+                    setOnLongClickListener {
+                        selected = dayOf(year, month, d); render(); showAddDialog(selected); true
                     }
                 }
                 val fg = when { isToday -> Color.WHITE; col == 6 -> RED; else -> 0xFF1C1C1E.toInt() }
@@ -194,6 +209,7 @@ class CalendarActivity : Activity() {
             append("$dowName, ${sd}/${sm + 1}/$sy\n")
             append("Âm lịch: ${sl.day}/${sl.month}${if (sl.leap) " (nhuận)" else ""} năm ${Lunar.canChi(sl.year)}")
             if (evs.isEmpty()) append("\nKhông có sự kiện") else evs.forEach { append("\n🕯️ ${it.name}") }
+            append("\n\n💡 Chạm đúp hoặc nhấn giữ một ngày để thêm sự kiện")
         }
 
         // Danh sách sự kiện trong tháng
@@ -205,4 +221,63 @@ class CalendarActivity : Activity() {
     }
 
     private fun View0() = android.view.View(this)
+
+    /** Thêm sự kiện ngay tại ngày đã chọn: tự điền ngày âm, chọn lặp hằng năm hoặc hằng tháng. */
+    private fun showAddDialog(day: Calendar) {
+        val l = Events.lunarOf(day)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        box.addView(TextView(this).apply {
+            text = "Ngày ${day.get(Calendar.DAY_OF_MONTH)}/${day.get(Calendar.MONTH) + 1}/${day.get(Calendar.YEAR)}" +
+                " • âm lịch ${l.day}/${l.month}"
+            setTypeface(typeface, Typeface.BOLD); setPadding(0, 0, 0, dp(8))
+        })
+        val name = EditText(this).apply { hint = "Tên (VD: Giỗ ông nội, Ăn chay)" }
+        val days = EditText(this).apply {
+            hint = "Ngày âm lịch (VD: 15 hoặc 1,15,30)"; setText(l.day.toString())
+        }
+        val repeat = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@CalendarActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("Lặp hằng năm (tháng ${l.month} ÂL)", "Lặp hằng tháng")
+            )
+        }
+        val remind = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@CalendarActivity, android.R.layout.simple_spinner_dropdown_item,
+                (0..7).map { if (it == 0) "Chỉ báo đúng ngày" else "Báo thêm trước $it ngày" }
+            )
+            setSelection(1)
+        }
+        box.addView(name); box.addView(days); box.addView(repeat); box.addView(remind)
+
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Thêm sự kiện")
+            .setView(box)
+            .setPositiveButton("Lưu") { _, _ ->
+                val n = name.text.toString().trim()
+                val d = days.text.toString().split(",", " ", ";")
+                    .mapNotNull { it.trim().toIntOrNull() }.filter { it in 1..30 }.distinct().sorted()
+                if (n.isEmpty() || d.isEmpty()) {
+                    Toast.makeText(this, "Cần nhập tên và ngày hợp lệ (1–30)", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                val ev = LunarEvent(
+                    System.currentTimeMillis(), n,
+                    if (repeat.selectedItemPosition == 0) l.month else 0, // 0 = hằng tháng
+                    d, remind.selectedItemPosition
+                )
+                val list = Events.load(this)
+                list.add(ev)
+                Events.save(this, list)
+                render()
+                WeatherWidget.updateAll(applicationContext)
+                Notifier.schedule(this)
+                Thread { Notifier.check(applicationContext) }.start()
+                Toast.makeText(this, "Đã thêm \"$n\"", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Hủy", null)
+            .show()
+    }
 }
