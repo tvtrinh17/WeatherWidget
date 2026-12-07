@@ -5,9 +5,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.graphics.*
-import android.os.BatteryManager
 import android.widget.RemoteViews
 import java.util.Calendar
 import kotlin.concurrent.thread
@@ -70,13 +68,9 @@ class WeatherWidget : AppWidgetProvider() {
             v.setTextViewText(R.id.icon, w?.let { Weather.icon(it.code) } ?: "")
             v.setTextViewText(R.id.desc, w?.let { Weather.desc(it.code) } ?: "Chưa có dữ liệu")
 
-            // Pin
-            val bi = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            val level = bi?.let { it.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 100 / it.getIntExtra(BatteryManager.EXTRA_SCALE, 100) } ?: 0
-            val t = (bi?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
-            v.setTextViewText(R.id.battery, "🔋 $level% • ${"%.1f".format(t)}°C")
-
             // Thanh tuần (T2..CN) — hôm nay tô đỏ
+            val pFlags = android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+            val calPi = android.app.PendingIntent.getActivity(ctx, 11, Intent(ctx, CalendarActivity::class.java), pFlags)
             v.removeAllViews(R.id.week)
             val mon = (now.clone() as Calendar).apply {
                 add(Calendar.DATE, -((get(Calendar.DAY_OF_WEEK) + 5) % 7))
@@ -95,6 +89,7 @@ class WeatherWidget : AppWidgetProvider() {
                     val c = if (i == 6) 0xFFE53935.toInt() else text
                     cell.setTextColor(R.id.c1, c); cell.setTextColor(R.id.c2, text); cell.setTextColor(R.id.c3, (text and 0x00FFFFFF) or 0x99000000.toInt())
                 }
+                cell.setOnClickPendingIntent(R.id.cellRoot, calPi)
                 v.addView(R.id.week, cell)
             }
 
@@ -121,21 +116,20 @@ class WeatherWidget : AppWidgetProvider() {
             }
 
             // Màu chữ chung
-            listOf(R.id.greeting, R.id.clock, R.id.date, R.id.lunar, R.id.temp, R.id.desc, R.id.loc, R.id.battery)
+            listOf(R.id.greeting, R.id.clock, R.id.date, R.id.lunar, R.id.temp, R.id.desc, R.id.loc)
                 .forEach { v.setTextColor(it, text) }
 
             // Bấm đồng hồ/ngày → app Đồng hồ của máy; bấm thanh lịch → lịch âm dương; bấm dòng sự kiện → quản lý sự kiện
-            val flags = android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
-            v.setOnClickPendingIntent(
-                R.id.clockArea, android.app.PendingIntent.getActivity(ctx, 10, clockIntent(ctx), flags)
+            val clockPi = android.app.PendingIntent.getActivity(
+                ctx, 10, Intent(ctx, ClockLauncherActivity::class.java), pFlags
             )
-            v.setOnClickPendingIntent(
-                R.id.week,
-                android.app.PendingIntent.getActivity(ctx, 11, Intent(ctx, CalendarActivity::class.java), flags)
-            )
+            // Gắn vào cả khung lẫn từng dòng chữ để launcher nào cũng nhận cú bấm
+            listOf(R.id.clockArea, R.id.clock, R.id.date, R.id.lunar, R.id.greeting)
+                .forEach { v.setOnClickPendingIntent(it, clockPi) }
+            v.setOnClickPendingIntent(R.id.week, calPi)
             v.setOnClickPendingIntent(
                 R.id.event,
-                android.app.PendingIntent.getActivity(ctx, 12, Intent(ctx, EventsActivity::class.java), flags)
+                android.app.PendingIntent.getActivity(ctx, 12, Intent(ctx, EventsActivity::class.java), pFlags)
             )
 
             // Nền kính vẽ theo đúng kích thước thật của từng widget (không bị méo góc)
@@ -143,22 +137,6 @@ class WeatherWidget : AppWidgetProvider() {
                 v.setImageViewBitmap(R.id.bg, background(ctx, p, mgr, id))
                 mgr.updateAppWidget(id, v)
             }
-        }
-
-        /** Intent mở app Đồng hồ mặc định: thử mở tab báo thức; nếu máy không hỗ trợ thì mở thẳng app đồng hồ theo tên gói. */
-        private fun clockIntent(ctx: Context): Intent {
-            val pm = ctx.packageManager
-            val alarms = Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (alarms.resolveActivity(pm) != null) return alarms
-            val pkgs = listOf(
-                "com.google.android.deskclock", "com.sec.android.app.clockpackage",
-                "com.coloros.alarmclock", "com.oplus.alarmclock", "com.miui.clock",
-                "com.android.deskclock", "com.android.alarmclock"
-            )
-            for (pkg in pkgs) pm.getLaunchIntentForPackage(pkg)?.let { return it }
-            // Không tìm thấy app đồng hồ: mở lịch của widget thay thế
-            return Intent(ctx, CalendarActivity::class.java)
         }
 
         private fun background(ctx: Context, p: Prefs, mgr: AppWidgetManager, id: Int): Bitmap {

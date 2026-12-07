@@ -8,6 +8,14 @@
     <!-- Để tìm được app đồng hồ của máy (Android 11+) -->
     <queries>
         <intent><action android:name="android.intent.action.SHOW_ALARMS" /></intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <package android:name="com.heytap.alarmclock" />
+        <package android:name="com.huawei.deskclock" />
+        <package android:name="com.vivo.alarmclock" />
+        <package android:name="com.bbk.alarmclock" />
         <package android:name="com.google.android.deskclock" />
         <package android:name="com.android.deskclock" />
         <package android:name="com.sec.android.app.clockpackage" />
@@ -37,6 +45,12 @@
 
         <activity android:name=".EventsActivity" android:exported="false" />
         <activity android:name=".CalendarActivity" android:exported="false" />
+        <activity
+            android:name=".ClockLauncherActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <receiver android:name=".ReminderReceiver" android:exported="false" />
 
